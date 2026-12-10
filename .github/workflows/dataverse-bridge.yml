@@ -1,0 +1,18 @@
+# Sends "Installation Package" and "Instruction Package" to the LibraData dataset named in
+# "Dataverse Packages/dataverse.json" each time a release is published. The steps live in
+# maketolearn/dataverse_bridge; its README.md explains them.
+name: Dataverse Bridge
+
+on:
+  release:
+    types: [released]
+
+permissions:
+  contents: write
+
+jobs:
+  bridge:
+    if: ${{ !github.event.release.prerelease }}
+    uses: maketolearn/dataverse_bridge/.github/workflows/dataverse-bridge.yml@main
+    secrets:
+      LIBRADATA_TOKEN: ${{ secrets.LIBRADATA_TOKEN }}

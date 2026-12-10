@@ -1,0 +1,137 @@
+# Builds the Windows installer and the Mac zip and saves them in "Installation Package" on main,
+# where Dataverse Bridge (dataverse-bridge.yml) zips them at each release. This file belongs to
+# Sangala Studio alone; Mosaic and Blocks do not use it.
+#
+# It runs after each Release run on main finishes, so the installers carry any SangalaStudio.exe
+# that run rebuilt. It builds only when the release number on SangalaStudio.html (SANGALA_VERSION)
+# differs from the number on the first line of "Installation Package/How to install.txt", or when
+# an installer is missing. "Run workflow" on the Actions tab builds them by hand whatever the number.
+#
+# Publish a GitHub release only after this workflow has finished, so the release holds the new
+# installers.
+name: Installation Package
+
+on:
+  workflow_run:
+    workflows: [Release]
+    types: [completed]
+    branches: [main]
+  workflow_dispatch:
+
+concurrency:
+  group: installation-package
+  cancel-in-progress: false
+
+jobs:
+  check:
+    # After a failed Release run the exe may be stale, so build only after a successful one.
+    if: ${{ github.event_name == 'workflow_dispatch' || github.event.workflow_run.conclusion == 'success' }}
+    runs-on: ubuntu-latest
+    outputs:
+      build: ${{ steps.c.outputs.build }}
+      version: ${{ steps.c.outputs.version }}
+      sha: ${{ steps.c.outputs.sha }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+      - id: c
+        env:
+          BY_HAND: ${{ github.event_name == 'workflow_dispatch' }}
+        run: |
+          version=$(head -n 5 SangalaStudio.html | grep -oE 'SANGALA_VERSION:[[:space:]]*[0-9]{4}-[0-9]{2}-[0-9]{2}\.[0-9]+' | grep -oE '[0-9]{4}-[0-9]{2}-[0-9]{2}\.[0-9]+')
+          if [ -z "$version" ]; then echo "::error::No SANGALA_VERSION in the first lines of SangalaStudio.html"; exit 1; fi
+          saved=$(head -n 1 "Installation Package/How to install.txt" 2>/dev/null | grep -oE '[0-9]{4}-[0-9]{2}-[0-9]{2}\.[0-9]+' || true)
+          build=false
+          if [ "$BY_HAND" = true ] || [ "$saved" != "$version" ] \
+             || [ ! -f "Installation Package/Sangala Studio Setup.exe" ] \
+             || [ ! -f "Installation Package/Sangala Studio for Mac.zip" ]; then
+            build=true
+          fi
+          echo "Page: $version. Installation Package: ${saved:-none}. Build: $build."
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "build=$build" >> "$GITHUB_OUTPUT"
+          echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+
+  windows:
+    needs: check
+    if: needs.check.outputs.build == 'true'
+    uses: ./.github/workflows/sangala-installer.yml
+    with:
+      script: tools/windows/SangalaStudio.iss
+      page: SangalaStudio.html
+      marker: SANGALA_VERSION
+      ref: ${{ needs.check.outputs.sha }}
+
+  mac:
+    needs: check
+    if: needs.check.outputs.build == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.check.outputs.sha }}
+      - run: |
+          mkdir -p "$RUNNER_TEMP/mac"
+          python3 tools/mac/build_zip.py "$RUNNER_TEMP/mac"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: mac
+          path: ${{ runner.temp }}/mac/*.zip
+          if-no-files-found: error
+
+  save:
+    needs: [check, windows, mac]
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+      - uses: actions/download-artifact@v4
+        with:
+          name: installer
+          path: Installation Package
+      - uses: actions/download-artifact@v4
+        with:
+          name: mac
+          path: Installation Package
+      - name: Write the how-to text
+        env:
+          VERSION: ${{ needs.check.outputs.version }}
+        run: |
+          cat > "Installation Package/How to install.txt" <<EOF
+          Sangala Studio $VERSION
+
+          WINDOWS
+          1. Run "Sangala Studio Setup.exe". It installs for your own account and asks for no
+             administrator password.
+          2. If Windows warns that the publisher is unknown, choose "More info", then "Run anyway".
+          3. Sangala Studio starts when Setup finishes. A "Sangala Studio" icon is placed on the
+             Desktop and in the Start menu.
+
+          MAC
+          1. Unzip "Sangala Studio for Mac.zip" anywhere. The Desktop is fine.
+          2. Open "Read Me First.txt" in the unzipped folder and follow its steps.
+          EOF
+          rm -f "Installation Package/.gitkeep"
+          ls -l "Installation Package"
+      - name: Save to main
+        env:
+          VERSION: ${{ needs.check.outputs.version }}
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A -- "Installation Package"
+          if git diff --cached --quiet; then echo "Installation Package unchanged"; exit 0; fi
+          git commit -q -m "Installation Package: installers for $VERSION"
+          for attempt in 1 2 3 4; do
+            git pull -q --rebase origin main
+            if git push -q origin HEAD:main; then exit 0; fi
+            sleep $((5 * attempt))
+          done
+          echo "::error::Could not save the installers to main after 4 attempts."
+          exit 1

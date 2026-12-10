@@ -30,6 +30,8 @@ Images/
 # Printable artifacts (sample inserts, doc exports for eyeballing) — output, not
 # source. The design that produced them is the .svg or .docx that IS tracked.
 *.pdf
+# ...except the teaching material Dataverse Bridge sends to LibraData.
+!Instruction Package/*.pdf
 
 # OS / Dropbox / editor cruft
 .DS_Store
@@ -68,3 +70,8 @@ tools/chromebook/*.zip
 # they are simply not carried.
 Archive/
 .Archive/
+
+# Dataverse Bridge: the installers in "Installation Package" and the replaced zips in
+# "Dataverse Packages/Archive" are kept, despite the *.exe and Archive/ rules above.
+!Installation Package/*.exe
+!Dataverse Packages/Archive/
