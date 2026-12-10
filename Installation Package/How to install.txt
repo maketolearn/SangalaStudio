@@ -1,0 +1,12 @@
+Sangala Studio 2026-09-24.215
+
+WINDOWS
+1. Run "Sangala Studio Setup.exe". It installs for your own account and asks for no
+   administrator password.
+2. If Windows warns that the publisher is unknown, choose "More info", then "Run anyway".
+3. Sangala Studio starts when Setup finishes. A "Sangala Studio" icon is placed on the
+   Desktop and in the Start menu.
+
+MAC
+1. Unzip "Sangala Studio for Mac.zip" anywhere. The Desktop is fine.
+2. Open "Read Me First.txt" in the unzipped folder and follow its steps.
